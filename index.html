@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,13 +7,14 @@
 <meta name="description" content="X-ray transmission, refractive index, absorption edges, Bragg, phase contrast, zone plate and tomography calculators.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%232563eb'/><path d='M9 9l14 14M23 9L9 23' stroke='white' stroke-width='3.5' stroke-linecap='round'/></svg>">
 <link rel="stylesheet" href="css/style.css">
+<script>try { const t = localStorage.getItem("xcalc-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-basic-dist-min@2.35.2/plotly-basic.min.js"></script>
 <script src="data/xraydata.js"></script>
 <script src="js/xcalc.js"></script>
 </head>
 <body>
 <header>
-  <h1>X-ray calculator</h1>
+  <div class="top"><h1>X-ray calculator</h1><button id="themeBtn" class="secondary" title="Switch light/dark">☀ Light</button></div>
   <nav id="tabs" role="tablist">
     <button data-tab="trans" class="active">Transmission &amp; δ/β</button>
     <button data-tab="edges">Edges &amp; lines</button>

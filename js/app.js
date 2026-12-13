@@ -52,6 +52,7 @@
       legend: { font: { color: fg, size: 11 }, bgcolor: "rgba(0,0,0,0)", orientation: "h", y: -0.22 },
       hovermode: "x unified", font: { family: "system-ui, sans-serif", color: fg },
       hoverlabel: { bgcolor: css("--card"), bordercolor: grid, font: { color: fg } },
+      modebar: { bgcolor: "rgba(0,0,0,0)", color: muted, activecolor: fg },
     }, extra);
   }
   const PCFG = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ["lasso2d", "select2d"] };
@@ -794,6 +795,17 @@
   }
   ["dsE", "dsF", "dsB", "dsM", "dsR", "dsT", "dsX"].forEach((id) => $(id).addEventListener("input", dose));
 
+  // ── theme toggle (default dark, remembered per browser) ──────────────
+  const isDark = () => { const t = document.documentElement.dataset.theme; return t ? t === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches; };
+  const themeLabel = () => { $("themeBtn").textContent = isDark() ? "☀ Light" : "☾ Dark"; };
+  function redrawAll() { renderLayers(); compute(); if (selZ) selectElement(selZ); xanes(); nearby(); }
+  $("themeBtn").addEventListener("click", () => {
+    const t = isDark() ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem("xcalc-theme", t); } catch (e) {}
+    themeLabel(); redrawAll();
+  });
+  themeLabel();
   // ── theme changes → redraw plots with new colours ────────────────────
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { renderLayers(); compute(); if (selZ) selectElement(selZ); xanes(); nearby(); });
 
