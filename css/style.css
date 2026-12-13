@@ -121,3 +121,7 @@ table.layers td.swatch span { display: inline-block; width: 10px; height: 10px; 
 .out .k { color: var(--muted); }
 .out .v { font-weight: 500; }
 .out .sep { grid-column: 1 / -1; border-top: 1px solid var(--border); margin: 4px 0; }
+
+.hide { display: none !important; }
+.form.sub { margin-top: 10px; }
+button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }

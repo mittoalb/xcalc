@@ -92,6 +92,7 @@
     <div class="row-head"><h2>Sample &amp; edge</h2>
       <span class="hint">µ(E) comes from xraylib tables (smooth atomic step, no fine structure), broadened by the core-hole width Γ and the mono resolution. The optional white line is a <b>model</b>, not measured data.</span></div>
     <div class="controls">
+      <label>32-ID TXM edge <select id="xnPreset"><option value="">—</option></select></label>
       <label>Sample formula <input id="xnF" value="Fe2O3" spellcheck="false"></label>
       <label>Density (g/cm³) <input id="xnR" value="5.24" size="7" placeholder="auto"></label>
       <label>Thickness (µm) <input id="xnT" value="10" size="7"></label>
@@ -113,20 +114,63 @@
   <div class="grid2">
     <div class="card">
       <h2>Scan planner</h2>
-      <div class="form">
+      <div class="controls">
+        <label>Instrument / tool
+          <select id="spInst">
+            <option value="2d" selected>32-ID TXM — XANES 2D</option>
+            <option value="3d">32-ID TXM — XANES 3D (tomo per energy)</option>
+            <option value="gen">Generic (step scan)</option>
+          </select></label>
+        <label>Energy grid
+          <select id="spGrid">
+            <option value="uni">Uniform start / end / step</option>
+            <option value="reg">Regions (pre-edge / XANES / EXAFS)</option>
+          </select></label>
+      </div>
+      <div class="form sub" id="spUniBox">
+        <label>Start (eV, rel. to E₀)<input id="spU0" value="-100"></label>
+        <label>End (eV, rel. to E₀)<input id="spU1" value="100"></label>
+        <label>Step (eV)<input id="spUS" value="2"></label>
+      </div>
+      <div class="form sub hide" id="spRegBox">
         <label>Pre-edge start (eV, rel.)<input id="spPre" value="-150"></label>
         <label>Pre-edge step (eV)<input id="spPreS" value="5"></label>
         <label>XANES start (eV, rel.)<input id="spX0" value="-30"></label>
         <label>XANES end (eV, rel.)<input id="spX1" value="50"></label>
-        <label>XANES step (eV)<input id="spXS" value="0.5"></label>
+        <label>XANES step (eV)<input id="spXS" value="1"></label>
         <label>EXAFS k-max (Å⁻¹, 0 = none)<input id="spK" value="0"></label>
         <label>k step (Å⁻¹)<input id="spKS" value="0.05"></label>
+      </div>
+      <div class="form sub hide" id="spGenBox">
         <label>Dwell per point (s)<input id="spDw" value="1"></label>
         <label>Overhead per point (s)<input id="spOv" value="0.3"></label>
       </div>
+      <div class="form sub" id="sp2dBox">
+        <label>Exposure (s)<input id="s2Exp" value="1.0"></label>
+        <label>Reference every … energies<input id="s2Ref" value="1"></label>
+        <label>Energy change + post-E settle (s)<input id="s2E" value="3.0" title="Mono + undulator move, then Post-E settle (default 2 s). ~3 s in typical logs."></label>
+        <label>ZP move + settle (s)<input id="s2ZP" value="0.6"></label>
+        <label>Move DATA ↔ REF (s)<input id="s2Mv" value="1.1" title="topx + topz moves with 0.5 s motor settle"></label>
+        <label>Camera readout + save (s)<input id="s2Ro" value="0.25"></label>
+      </div>
+      <div class="form sub hide" id="sp3dBox">
+        <label>Projections per tomo<input id="s3N" value="721"></label>
+        <label>Exposure (s)<input id="s3Exp" value="0.5"></label>
+        <label>Overhead per frame (s)<input id="s3Ov" value="0.01"></label>
+        <label>Flats + darks<input id="s3FD" value="30"></label>
+        <label>Overhead per energy (s)<input id="s3EO" value="30" title="Energy change, ZP/optics calibration moves, flat-field moves, file setup"></label>
+      </div>
+      <div class="form sub" id="spRepBox">
+        <label>Number of repeats<input id="spR" value="1"></label>
+        <label>Interval (min)<input id="spI" value="0"></label>
+      </div>
       <div id="spOut" class="out"></div>
-      <p class="hint">k [Å⁻¹] = 0.5123·√(E − E₀ [eV]). Points are shown as ticks on the plot.
-        <button id="spCsv" class="secondary" style="margin-left:8px">Download energy list</button></p>
+      <div id="spWarn" class="msg"></div>
+      <p class="hint">k [Å⁻¹] = 0.5123·√(E − E₀ [eV]). Points are shown as ticks on the plot above.</p>
+      <div class="controls" style="margin-top:4px">
+        <button id="spCsvKeV" class="secondary" title="One energy in keV per line — XANES window → Import custom energy array → Load from CSV/TXT">Energy list (keV, .txt)</button>
+        <button id="spCsv" class="secondary">Energy list (eV, .csv)</button>
+      </div>
     </div>
     <div class="card">
       <h2>Edges &amp; lines near an energy</h2>
@@ -138,6 +182,22 @@
       <p class="hint">Check overlaps (e.g. other edges inside your EXAFS range, emission lines hitting a fluorescence detector window). Click an edge row to load it above.</p>
       <div class="table-wrap" style="max-height:300px;overflow-y:auto"><table id="nbTable" class="data sortable"></table></div>
     </div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <h2>32-ID TXM optics across the scan</h2>
+      <div class="form">
+        <label>Zone plate<select id="txZP"></select></label>
+        <label>Objective<select id="txObj"><option value="2">2×</option><option value="5" selected>5×</option><option value="9">9×</option></select></label>
+        <label>Camera binning<select id="txBin"><option>1</option><option selected>2</option><option>4</option></select></label>
+        <label>ZP → camera distance (mm)<input id="txCam" value="3500"></label>
+        <label>Mono offset (eV)<input id="txOff" value="30" title="E_true = E_set − offset (pystream energy_scan default 30 eV). Set 0 if the mono is calibrated."></label>
+      </div>
+      <div id="txOut" class="out"></div>
+      <p class="hint">Thin-lens model used by pystream energy_scan / TXMOptics optics_calc: f = D·Δr/λ, L = camera distance + f, ZP position s = (L − √(L² − 4Lf))/2 (sample → ZP).
+        Camera ORX-10G-310S9M, 3.45 µm, 6464 × 4852, GGG:Ce. XANES 2D itself moves the ZP from the measured <b>bl_gui ZP Energy Calibration</b> table — keep the scan inside its range.</p>
+    </div>
+    <div class="card"><div id="plotTx" class="plot"></div></div>
   </div>
   <div class="card"><div id="plotNb" class="plot"></div></div>
 </section>
@@ -212,8 +272,9 @@
     <div class="card">
       <h2>Fresnel zone plate</h2>
       <div class="form">
+        <label>32-ID TXM zone plate<select id="zpPre"></select></label>
         <label>Energy (keV)<input id="zpE" value="9"></label>
-        <label>Diameter D (µm)<input id="zpD" value="200"></label>
+        <label>Diameter D (µm)<input id="zpD" value="300"></label>
         <label>Outer zone width Δr (nm)<input id="zpDr" value="30"></label>
         <label>Diffraction order m<input id="zpM" value="1"></label>
       </div>
@@ -228,9 +289,9 @@
             <option value="len">Given sample → detector length L (mm)</option>
           </select>
         </label>
-        <label id="zpVlab">Magnification M<input id="zpV" value="50"></label>
-        <label>Detector pixel (µm)<input id="zpPix" value="6.5"></label>
-        <label>Detector width (px)<input id="zpNpx" value="2048"></label>
+        <label id="zpVlab">Magnification M<input id="zpV" value="67"></label>
+        <label>Detector pixel at sample-image plane (µm)<input id="zpPix" value="0.69" title="32-ID: ORX 3.45 µm ÷ 5× objective = 0.69 µm (×binning)"></label>
+        <label>Detector width (px)<input id="zpNpx" value="6464"></label>
       </div>
       <div id="zpGeo" class="out"></div>
       <p class="hint">Thin lens: 1/p + 1/q = 1/f, M = q/p. p = sample→ZP, q = ZP→detector.</p>

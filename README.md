@@ -10,10 +10,10 @@ Static web page with X-ray calculators for synchrotron imaging / spectroscopy, e
 |---|---|
 | Transmission & δ/β | Multi-layer stack transmission vs energy, δ, β, attenuation length, δ/β; table at a reference energy (µ, photo-absorbed fraction, phase shift, critical angle, thickness/energy for a target T); CSV export; shareable link |
 | Edges & lines | K/L/M edges and Kα/Kβ/Lα/Lβ/Mα emission lines for Z = 1–98, filter/sort, µ/ρ plot per element |
-| XANES / edge planner | µt around any edge of any compound (tabulated step broadened by core-hole width + mono resolution, optional model white line), edge step, optimal thickness, pellet mass, transmission vs fluorescence hint, scan planner (pre-edge / XANES / k-space EXAFS) with energy-list export, nearby edges & lines finder |
+| XANES / edge planner | **32-ID TXM**: edge presets, XANES 2D / XANES 3D (tomo per energy) planners with timing from the beamline sequence, values to type into the XANES GUIs, keV energy list for *Import custom energy array*, range/step warnings, ZP focus tracking (thin-lens model of pystream `energy_scan`), magnification drift. Also: µt around any edge of any compound (tabulated step broadened by core-hole width + mono resolution, optional model white line), edge step, optimal thickness, pellet mass, transmission vs fluorescence hint, scan planner (pre-edge / XANES / k-space EXAFS) with energy-list export, nearby edges & lines finder |
 | Energy & Bragg | E ↔ λ ↔ k converter; Bragg angle for Si/Ge/diamond crystals and multilayers |
 | Phase contrast | Fresnel number, regime, propagation distances; Paganin δ/β and Δδ/Δβ |
-| Zone plate / TXM | Focal length, NA, resolution, DOF, monochromaticity; TXM geometry from magnification or length |
+| Zone plate / TXM | 32-ID zone-plate presets; focal length, NA, resolution, DOF, monochromaticity; TXM geometry from magnification or length |
 | Tomography scan | Effective pixel, FOV, Nyquist projections, scan time, data size & rate |
 | Flux & dose | Ion-chamber current → flux; absorbed dose rate / dose per scan |
 

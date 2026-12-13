@@ -522,7 +522,7 @@
     ]);
   }
   ["zpE", "zpD", "zpDr", "zpM", "zpV", "zpPix", "zpNpx"].forEach((id) => $(id).addEventListener("input", zp));
-  $("zpMode").addEventListener("change", () => { $("zpV").value = $("zpMode").value === "mag" ? "50" : "3000"; zp(); });
+  $("zpMode").addEventListener("change", () => { $("zpV").value = $("zpMode").value === "mag" ? "67" : "3550"; zp(); });
 
   // ════════════════════════════ Tomography ════════════════════════════
   function tomo() {
@@ -673,39 +673,218 @@
       "-",
       ["Optimal thickness (transmission)", `<b>${fmtLen(tUse)}</b> (${note})`],
       ["Mass for Δµt = 1, 13 mm pellet", fmt(1 / dmr * 1.327 * 1000, 3) + " mg (" + fmt(1 / dmr * 1000, 3) + " mg/cm²)"],
-      ["Suggested mode", ratio < 0.1 ? '<span style="color:var(--warn)">Fluorescence (dilute absorber: step &lt; 10 % of total µ)</span>' : (muA * tcm > 0.5 && ratio > 0.3 ? "Transmission (fluorescence would suffer self-absorption)" : "Transmission")],
+      $("spInst").value !== "gen"
+        ? ["Full-field contrast (TXM)", dmu * tcm < 0.05 ? `<span style="color:var(--warn)">Edge step Δµt = ${fmt(dmu * tcm, 2)} is weak for transmission imaging — aim for ≳ 0.1–0.2 (thicker region or more exposure)</span>` : muA * tcm > 3 ? '<span style="color:var(--warn)">Sample too opaque above edge (µt &gt; 3) — little transmitted signal</span>' : `good (Δµt = ${fmt(dmu * tcm, 2)}, T above = ${fmt(Math.exp(-muA * tcm), 2)})`]
+        : ["Suggested mode", ratio < 0.1 ? '<span style="color:var(--warn)">Fluorescence (dilute absorber: step &lt; 10 % of total µ)</span>' : (muA * tcm > 0.5 && ratio > 0.3 ? "Transmission (fluorescence would suffer self-absorption)" : "Transmission")],
     ]);
-    // scan summary
-    const dw = num("spDw") || 0, ov = num("spOv") || 0;
-    const kmax = num("spK") || 0;
-    outGrid($("spOut"), [
-      ["Points", xnPlan.length.toLocaleString("en-US")],
-      ["Energy range", xnPlan.length ? `${fmt(xnPlan[0], 6)} – ${fmt(xnPlan[xnPlan.length - 1], 6)} eV` : "—"],
-      ["E₀ + (k_max)", kmax > 0 ? `${fmt((kmax / 0.5123) ** 2, 4)} eV above edge` : "XANES only"],
-      ["Estimated time", fmtTime(xnPlan.length * (dw + ov))],
-    ]);
+    planSummary(E0);
+    txmOptics(E0);
+  }
+
+  // ── 32-ID TXM instrument data (TXMOptics optics_config.json, bl_gui, XANES GUI docs) ──
+  const TXM = {
+    zps: [ // label, drn nm, D µm, smallest feature nm, efficiency %
+      ["30nm ZP", 30, 300, 30, 35], ["16nm ZP", 16, 150, 16, 35], ["40nm ZP", 40, 180, 20, 30],
+      ["50nm ZP", 50, 180, 25, 25], ["60nm ZP", 60, 180, 30, 20]],
+    pix: 3.45, nh: 6464, nv: 4852,
+    eMin: 6500, eMax: 12000, // bl_gui Energy panel accepts 6.5–12 keV
+    edges: [["Mn", "K"], ["Fe", "K"], ["Co", "K"], ["Ni", "K"], ["Cu", "K"], ["Zn", "K"], ["Ta", "L3"], ["W", "L3"], ["Ga", "K"],
+      ["Re", "L3"], ["Os", "L3"], ["Ge", "K"], ["Ir", "L3"], ["Pt", "L3"], ["As", "K"], ["Au", "L3"], ["Se", "K"], ["Br", "K"], ["Kr", "K"], ["Rb", "K"], ["Sr", "K"]],
+  };
+  $("txZP").innerHTML = TXM.zps.map((z, i) => `<option value="${i}">${z[0]} — D ${z[2]} µm, Δr ${z[1]} nm</option>`).join("");
+  $("xnPreset").innerHTML = '<option value="">—</option>' + TXM.edges.map(([s, k]) => {
+    const e = X.BY_SYM[s].edges[k];
+    const out = e < TXM.eMin || e > TXM.eMax;
+    return `<option value="${s}|${k}">${s} ${k} — ${fmt(e / 1000, 5)} keV${out ? " (XANES GUI only)" : ""}</option>`;
+  }).join("");
+  $("zpPre").innerHTML = '<option value="">custom</option>' + TXM.zps.map((z, i) => `<option value="${i}">${z[0]} — D ${z[2]} µm, Δr ${z[1]} nm</option>`).join("");
+  $("zpPre").addEventListener("change", () => { const z = TXM.zps[+$("zpPre").value]; if (!z || $("zpPre").value === "") return; $("zpDr").value = z[1]; $("zpD").value = z[2]; zp(); });
+  ["zpD", "zpDr"].forEach((id) => $(id).addEventListener("input", () => { $("zpPre").value = ""; }));
+  $("zpPre").value = "0";
+  $("xnPreset").addEventListener("change", () => {
+    const v = $("xnPreset").value; if (!v) return;
+    const [s, k] = v.split("|");
+    $("xnF").value = s; $("xnR").value = "";
+    xnUpdateSelectors(); $("xnEl").value = s; xnUpdateSelectors(); $("xnEdge").value = k;
+    xanes();
+    $("nbE").value = +(X.BY_SYM[s].edges[k] / 1000).toFixed(5); nearby();
+  });
+
+  function txmGeom(EeV, D_um, drn_nm, camMm, offEv) {
+    const lamNm = 1239.84198 / (EeV - offEv);
+    if (!(lamNm > 0)) return null;
+    const f = D_um * 1000 * drn_nm / lamNm * 1e-6; // mm
+    const L = camMm + f;
+    const disc = L * L - 4 * L * f;
+    if (disc < 0) return null;
+    const s = (L - Math.sqrt(disc)) / 2;
+    return { f, s, q: L - s, M: (L - s) / s, lamNm };
+  }
+
+  function planMode() {
+    const inst = $("spInst").value;
+    if (inst === "2d") $("spGrid").value = "uni";
+    $("spGrid").disabled = inst === "2d";
+    const grid = $("spGrid").value;
+    $("spUniBox").classList.toggle("hide", grid !== "uni");
+    $("spRegBox").classList.toggle("hide", grid !== "reg");
+    $("spGenBox").classList.toggle("hide", inst !== "gen");
+    $("sp2dBox").classList.toggle("hide", inst !== "2d");
+    $("sp3dBox").classList.toggle("hide", inst !== "3d");
+    $("spRepBox").classList.toggle("hide", inst === "gen");
+    return { inst, grid };
   }
 
   function scanPlan(E0) {
-    const pre = num("spPre"), preS = num("spPreS"), x0 = num("spX0"), x1 = num("spX1"), xS = num("spXS"), kmax = num("spK") || 0, kS = num("spKS");
-    const pts = [];
-    if (preS > 0 && x0 > pre) for (let e = pre; e < x0 - 1e-9; e += preS) pts.push(e);
-    if (xS > 0 && x1 >= x0) for (let e = x0; e <= x1 + 1e-9; e += xS) pts.push(e);
-    if (kmax > 0 && kS > 0) {
-      const k0 = 0.5123 * Math.sqrt(Math.max(x1, 0));
-      for (let k = k0 + kS; k <= kmax + 1e-9; k += kS) pts.push((k / 0.5123) ** 2);
+    const { inst, grid } = planMode();
+    const rel = [];
+    if (grid === "uni") {
+      const a = num("spU0"), b = num("spU1"), st = num("spUS");
+      if (st > 0 && b >= a) {
+        const n = Math.floor((b - a) / st + 1e-9) + 1;
+        if (inst === "3d" && n > 1 && Math.abs((n - 1) * st - (b - a)) > 1e-6) {
+          // XANES window "Manual": points spread evenly from Start to End
+          const sp = (b - a) / (n - 1);
+          for (let i = 0; i < n; i++) rel.push(a + i * sp);
+        } else for (let i = 0; i < n; i++) rel.push(a + i * st);
+      }
+    } else {
+      const pre = num("spPre"), preS = num("spPreS"), x0 = num("spX0"), x1 = num("spX1"), xS = num("spXS"), kmax = num("spK") || 0, kS = num("spKS");
+      if (preS > 0 && x0 > pre) for (let i = 0; pre + i * preS < x0 - 1e-9; i++) rel.push(pre + i * preS);
+      if (xS > 0 && x1 >= x0) for (let i = 0; x0 + i * xS <= x1 + 1e-9; i++) rel.push(x0 + i * xS);
+      if (kmax > 0 && kS > 0) {
+        const k0 = 0.5123 * Math.sqrt(Math.max(x1, 0));
+        for (let i = 1; k0 + i * kS <= kmax + 1e-9; i++) rel.push(((k0 + i * kS) / 0.5123) ** 2);
+      }
     }
-    return pts.length > 50000 ? [] : pts.map((e) => +(E0 + e).toFixed(3));
+    return rel.length > 50000 ? [] : rel.map((e) => +(E0 + e).toFixed(2));
   }
-  $("spCsv").addEventListener("click", () => {
-    if (!xnPlan.length) return;
+
+  function planSummary(E0) {
+    const { inst, grid } = planMode();
+    const P = xnPlan, N = P.length;
+    const warn = [];
+    const rows = [
+      ["Points", N.toLocaleString("en-US")],
+      ["Energy range", N ? `${fmt(P[0], 6)} – ${fmt(P[N - 1], 6)} eV (${fmt(P[0] - E0, 4)} … +${fmt(P[N - 1] - E0, 4)} eV)` : "—"],
+    ];
+    const steps = P.slice(1).map((e, i) => e - P[i]);
+    const minStep = steps.length ? Math.min(...steps) : NaN;
+    if (grid === "reg" && (num("spK") || 0) > 0) rows.push(["EXAFS reach", `k = ${fmt(num("spK"))} Å⁻¹ → E₀ + ${fmt((num("spK") / 0.5123) ** 2, 4)} eV`]);
+    let T = NaN;
+    const R = Math.max(1, Math.round(num("spR") || 1)), I = Math.max(0, num("spI") || 0) * 60;
+    if (inst === "gen") {
+      T = N * ((num("spDw") || 0) + (num("spOv") || 0));
+      rows.push(["Estimated time", fmtTime(T)]);
+    } else if (inst === "2d") {
+      const exp = num("s2Exp") || 0, every = Math.max(1, Math.round(num("s2Ref") || 1));
+      const acq = exp + (num("s2Ro") || 0), mv = num("s2Mv") || 0;
+      let nRef = 0;
+      for (let i = 0; i < N; i++) if (i % every === 0 || i === N - 1) nRef++;
+      const perE = (num("s2E") || 0) + (num("s2ZP") || 0) + mv + acq;
+      T = N * perE + nRef * (mv + acq);
+      rows.push(["Reference images", `${nRef} of ${N}`], ["Time per energy", `≈ ${fmt(perE + (nRef / Math.max(N, 1)) * (mv + acq), 3)} s`], ["Time per scan", fmtTime(T)]);
+      if (R > 1) rows.push(["Total, " + R + " repeats", `${fmtTime(R * T + (R - 1) * I)} (interval = pause after each scan)`]);
+      const st = num("spUS");
+      rows.push("-", ["Type in XANES 2D → Energy range (eV)", `Start <b>${fmt(P[0], 7)}</b> · End <b>${fmt(P[N - 1], 7)}</b> · Step <b>${fmt(st, 4)}</b>`]);
+      rows.push(["Output", "one HDF5 master file per scan (xanes2d_scan_NNN.h5)"]);
+    } else {
+      const nP = Math.max(1, Math.round(num("s3N") || 0)), exp = num("s3Exp") || 0, ov = num("s3Ov") || 0, fd = num("s3FD") || 0, eo = num("s3EO") || 0;
+      const tomo = (nP + fd) * (exp + ov) + eo;
+      T = N * tomo;
+      rows.push(["Time per tomography", fmtTime(tomo)], ["Time per XANES 3D series", fmtTime(T)]);
+      if (R > 1) rows.push(["Total, " + R + " repeats", `${fmtTime((R - 1) * Math.max(I, T) + T)} (interval = start-to-start)`]);
+      if (R > 1 && I > 0 && I < T) warn.push(`<span class="warn">Interval (${fmtTime(I)}) is shorter than one series (${fmtTime(T)}): repeats will run back to back.</span>`);
+      const frames = N * (nP + fd);
+      const bin = +$("txBin").value;
+      const bytes = frames * Math.floor(TXM.nh / bin) * Math.floor(TXM.nv / bin) * 2;
+      rows.push(["Frames / raw data", `${frames.toLocaleString("en-US")} · ${fmtBytes(bytes)} (ORX, bin ${bin}, 16-bit)`]);
+      rows.push("-");
+      if (grid === "uni") {
+        rows.push(["XANES → Manual (Start/End/Step)", `Start <b>${fmt(P[0] / 1000, 7)}</b> keV · End <b>${fmt(P[N - 1] / 1000, 7)}</b> keV · Step <b>${fmt(num("spUS"), 4)}</b> eV`]);
+        if (Math.abs(num("spUS") - Math.round(num("spUS"))) > 1e-9) {
+          const fl = Math.floor(num("spUS"));
+          const n2 = fl >= 1 ? Math.floor((P[N - 1] - P[0]) / fl + 1e-9) + 1 : NaN;
+          warn.push(`<span class="warn">3D XANES script rounds the step down to a whole eV (${fl} eV → ${fmt(n2)} energies instead of ${N}). Use an integer step.</span>`);
+        }
+      } else {
+        rows.push(["XANES → Import custom energy array", "use <b>Energy list (keV, .txt)</b> below"]);
+        if (R > 1) warn.push('<span class="warn">Custom energy lists (~/energies.npy) are only guaranteed for the first repeat. For repeated 3D scans use a uniform grid (Manual) with a whole-eV step.</span>');
+      }
+    }
+    if (inst !== "gen" && N) {
+      if (P[0] < TXM.eMin || P[N - 1] > TXM.eMax) warn.push(`<span class="warn">Energies outside 6.5–12 keV: the bl_gui Energy panel refuses them; check the mono/undulator range and the ZP calibration before scanning.</span>`);
+      if (minStep < 1 - 1e-9) warn.push(`<span class="warn">Step &lt; 1 eV (min. recommended by the XANES GUIs).</span>`);
+      warn.push(`<span class="hint">Keep the whole range inside the bl_gui ZP Energy Calibration points (extrapolated cubic fits can run away).</span>`);
+    }
+    outGrid($("spOut"), rows);
+    $("spWarn").innerHTML = warn.join("<br>");
+  }
+
+  function txmOptics(E0) {
+    const z = TXM.zps[+$("txZP").value] || TXM.zps[0];
+    const [, drn, D, feat, eff] = z;
+    const cam = num("txCam") || 3500, off = num("txOff") || 0, obj = +$("txObj").value, bin = +$("txBin").value;
+    const g0 = txmGeom(E0, D, drn, cam, off);
+    if (!g0) { outGrid($("txOut"), [["", '<span style="color:var(--err)">No focus solution (L &lt; 4f)</span>']]); return; }
+    const pxEff = (M) => TXM.pix * bin / (M * obj) * 1000; // nm
+    const NA = g0.lamNm / (2 * drn);
+    const dof = g0.lamNm / (NA * NA) * 1e-6; // mm
+    const P = xnPlan.length ? xnPlan : [E0];
+    const gs = P.map((e) => txmGeom(e, D, drn, cam, off));
+    const ok = gs.every(Boolean);
+    const ga = gs[0], gb = gs[gs.length - 1];
+    const steps = ok ? gs.slice(1).map((g, i) => Math.abs(g.s - gs[i].s)) : [];
+    const maxStep = steps.length ? Math.max(...steps) : 0;
+    const nh = Math.floor(TXM.nh / bin), nv = Math.floor(TXM.nv / bin);
+    const rows = [
+      ["At E₀ = " + fmt(E0, 6) + " eV", `λ = ${fmt(g0.lamNm * 10, 5)} Å (E − ${fmt(off)} eV offset)`],
+      ["Focal length f", fmt(g0.f, 5) + " mm"],
+      ["ZP position s (sample → ZP)", fmt(g0.s, 6) + " mm"],
+      ["X-ray magnification M", fmt(g0.M, 4) + ` (× ${obj} objective = ${fmt(g0.M * obj, 4)})`],
+      ["Effective pixel", `${fmt(pxEff(g0.M), 4)} nm (bin ${bin})`],
+      ["Field of view", `${fmt(pxEff(g0.M) * nh / 1000, 4)} × ${fmt(pxEff(g0.M) * nv / 1000, 4)} µm`],
+      ["Resolution (1.22 Δr / spec.)", `${fmt(1.22 * drn, 3)} nm / ${feat} nm smallest feature`],
+      ["NA · depth of focus (λ/NA²)", `${fmt(NA, 3)} · ${fmt(dof * 1000, 3)} µm`],
+      ["ZP efficiency (config)", eff + " %"],
+    ];
+    if (ok && P.length > 1) {
+      const dM = (gb.M - ga.M) / ga.M;
+      const shiftPx = Math.abs(dM) * nh / 2;
+      rows.push("-",
+        ["ZP travel over scan", `${fmt(ga.s, 6)} → ${fmt(gb.s, 6)} mm (Δ = ${fmt((gb.s - ga.s) * 1000, 4)} µm)`],
+        ["Largest ZP move per step", `${fmt(maxStep * 1000, 3)} µm = ${fmt(maxStep / dof, 3)} × DOF`],
+        ["Magnification change", `${fmt(dM * 100, 3)} % → edge of FOV moves ≈ ${fmt(shiftPx, 3)} px`],
+        ["Effective pixel range", `${fmt(pxEff(ga.M), 5)} → ${fmt(pxEff(gb.M), 5)} nm`],
+      );
+      if (shiftPx > 1) rows.push(["Note", '<span style="color:var(--warn)">Rescale images to a common pixel size before XANES fitting (magnification changes &gt; 1 px across the FOV).</span>']);
+      if (maxStep < dof / 4) rows.push(["Note", "ZP move per step ≪ DOF: refocusing every few energies is enough."]);
+    }
+    outGrid($("txOut"), rows);
+    if (ok) {
+      const cols = COLORS();
+      const lay = layout(`${z[0]} focus tracking over the scan`, "Energy (eV)", "ZP position s (mm)", { margin: { l: 64, r: 64, t: 34, b: 44 } });
+      lay.yaxis2 = Object.assign(layout("", "", "").yaxis, { overlaying: "y", side: "right", rangemode: "tozero", title: { text: "ZP move per step (µm)", font: { size: 12, color: css("--muted") } }, showgrid: false });
+      const tr = [{ x: P, y: gs.map((g) => g.s), name: "ZP position s (mm)", mode: "lines", line: { color: cols[0], width: 2 }, customdata: gs.map((g) => pxEff(g.M)), hovertemplate: "%{y:.5f} mm · pixel %{customdata:.3f} nm" }];
+      if (P.length > 1) tr.push(
+        { x: P.slice(1), y: steps.map((v) => v * 1000), name: "ZP move per step", yaxis: "y2", type: "bar", marker: { color: cols[2], opacity: 0.55 }, hovertemplate: "%{y:.2f} µm" },
+        { x: [P[0], P[P.length - 1]], y: [dof * 1000, dof * 1000], name: "depth of focus", yaxis: "y2", mode: "lines", line: { color: cols[1], width: 1.4, dash: "dash" }, hovertemplate: "DOF %{y:.1f} µm" });
+      plot("plotTx", tr, lay);
+    }
+  }
+
+  function download(name, text, type) {
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob(["energy_eV\n" + xnPlan.join("\n")], { type: "text/csv" }));
-    a.download = `scan_${$("xnEl").value}_${$("xnEdge").value}.csv`; a.click();
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  });
-  $("xnF").addEventListener("change", () => { $("xnR").value = ""; xanes(); });
-  ["xnR", "xnT", "xnLo", "xnHi", "xnWL", "spPre", "spPreS", "spX0", "spX1", "spXS", "spK", "spKS", "spDw", "spOv"].forEach((id) => $(id).addEventListener("input", xanes));
+  }
+  $("spCsv").addEventListener("click", () => { if (xnPlan.length) download(`scan_${$("xnEl").value}_${$("xnEdge").value}_eV.csv`, "energy_eV\n" + xnPlan.join("\n") + "\n", "text/csv"); });
+  $("spCsvKeV").addEventListener("click", () => { if (xnPlan.length) download(`energies_${$("xnEl").value}_${$("xnEdge").value}_keV.txt`, xnPlan.map((e) => (e / 1000).toFixed(5)).join("\n") + "\n", "text/plain"); });
+  $("xnF").addEventListener("change", () => { $("xnR").value = ""; $("xnPreset").value = ""; xanes(); });
+  ["xnR", "xnT", "xnLo", "xnHi", "xnWL", "spU0", "spU1", "spUS", "spPre", "spPreS", "spX0", "spX1", "spXS", "spK", "spKS", "spDw", "spOv",
+    "s2Exp", "s2Ref", "s2E", "s2ZP", "s2Mv", "s2Ro", "s3N", "s3Exp", "s3Ov", "s3FD", "s3EO", "spR", "spI", "txCam", "txOff"].forEach((id) => $(id).addEventListener("input", xanes));
+  ["spInst", "spGrid", "txZP", "txObj", "txBin"].forEach((id) => $(id).addEventListener("change", xanes));
   ["xnEl", "xnEdge", "xnRes"].forEach((id) => $(id).addEventListener("change", () => { xanes(); if (id !== "xnRes") { $("nbE").value = +(X.BY_SYM[$("xnEl").value].edges[$("xnEdge").value] / 1000).toFixed(5); nearby(); } }));
 
   // edges/lines near energy
