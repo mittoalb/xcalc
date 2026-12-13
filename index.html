@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>X-ray calculator</title>
+<meta name="description" content="X-ray transmission, refractive index, absorption edges, Bragg, phase contrast, zone plate and tomography calculators.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%232563eb'/><path d='M9 9l14 14M23 9L9 23' stroke='white' stroke-width='3.5' stroke-linecap='round'/></svg>">
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-basic-dist-min@2.35.2/plotly-basic.min.js"></script>
+<script src="data/xraydata.js"></script>
+<script src="js/xcalc.js"></script>
+</head>
+<body>
+<header>
+  <h1>X-ray calculator</h1>
+  <nav id="tabs" role="tablist">
+    <button data-tab="trans" class="active">Transmission &amp; δ/β</button>
+    <button data-tab="edges">Edges &amp; lines</button>
+    <button data-tab="xanes">XANES / edge planner</button>
+    <button data-tab="energy">Energy &amp; Bragg</button>
+    <button data-tab="phase">Phase contrast</button>
+    <button data-tab="zp">Zone plate / TXM</button>
+    <button data-tab="tomo">Tomography scan</button>
+    <button data-tab="flux">Flux &amp; dose</button>
+  </nav>
+</header>
+
+<main>
+<!-- ───────────── Transmission ───────────── -->
+<section id="tab-trans" class="tab active">
+  <div class="card">
+    <div class="row-head">
+      <h2>Material stack</h2>
+      <span class="hint">Layers multiply: T = Π exp(−μᵢ tᵢ). δ, β and attenuation length are plotted for the <b>selected</b> layer (●). Leave density blank for elements/presets.</span>
+    </div>
+    <div class="table-wrap">
+      <table id="layers" class="layers">
+        <thead><tr><th></th><th>Preset</th><th>Formula</th><th>Density (g/cm³)</th><th>Thickness</th><th></th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="controls">
+      <button id="addLayer" class="secondary">+ Add layer</button>
+      <label>Energy (keV) <input id="energies" value="5:40:0.1" title="start:stop:step, single value, or comma list. Range 1–200 keV."></label>
+      <label>Reference E (keV) <input id="refE" value="20" size="6"></label>
+      <label>Target T <input id="targetT" value="0.135" size="6" title="Used for 'thickness for target T' and 'energy for target T'. 0.135 ≈ e⁻² (µt = 2), a common tomography optimum."></label>
+      <label class="check"><input type="checkbox" id="logY"> log T axis</label>
+      <button id="compute">Compute</button>
+      <button id="share" class="secondary" title="Copy a link with this setup">Copy link</button>
+      <button id="csv" class="secondary">Download CSV</button>
+    </div>
+    <div id="transMsg" class="msg"></div>
+  </div>
+
+  <div class="card">
+    <h2>At reference energy</h2>
+    <div class="table-wrap"><table id="refTable" class="data"></table></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card"><div id="plotT" class="plot"></div></div>
+    <div class="card"><div id="plotDB" class="plot"></div></div>
+    <div class="card"><div id="plotAtt" class="plot"></div></div>
+    <div class="card"><div id="plotDR" class="plot"></div></div>
+  </div>
+</section>
+
+<!-- ───────────── Edges ───────────── -->
+<section id="tab-edges" class="tab">
+  <div class="card">
+    <div class="controls">
+      <label>Search <input id="edgeSearch" placeholder="name or symbol, e.g. Fe, gold"></label>
+      <label>Edge
+        <select id="edgeType"><option>All</option><option>K</option><option>L1</option><option>L2</option><option>L3</option><option>M5</option></select>
+      </label>
+      <label>Min (eV) <input id="edgeMin" size="7"></label>
+      <label>Max (eV) <input id="edgeMax" size="7"></label>
+      <label class="check"><input type="checkbox" id="showLines" checked> emission lines</label>
+      <button id="edgeClear" class="secondary">Clear</button>
+    </div>
+    <p class="hint">Energies in eV (xraylib). Filters combine (AND); with Edge = All a row matches if any edge is in range. Click a header to sort, a row to plot μ/ρ.</p>
+    <div class="table-wrap tall"><table id="edgeTable" class="data sortable"></table></div>
+  </div>
+  <div class="card"><div id="plotEl" class="plot"></div></div>
+</section>
+
+<!-- ───────────── XANES ───────────── -->
+<section id="tab-xanes" class="tab">
+  <div class="card">
+    <div class="row-head"><h2>Sample &amp; edge</h2>
+      <span class="hint">µ(E) comes from xraylib tables (smooth atomic step, no fine structure), broadened by the core-hole width Γ and the mono resolution. The optional white line is a <b>model</b>, not measured data.</span></div>
+    <div class="controls">
+      <label>Sample formula <input id="xnF" value="Fe2O3" spellcheck="false"></label>
+      <label>Density (g/cm³) <input id="xnR" value="5.24" size="7" placeholder="auto"></label>
+      <label>Thickness (µm) <input id="xnT" value="10" size="7"></label>
+      <label>Absorber <select id="xnEl"></select></label>
+      <label>Edge <select id="xnEdge"></select></label>
+      <label>From (eV, rel.) <input id="xnLo" value="-100" size="6"></label>
+      <label>To (eV, rel.) <input id="xnHi" value="250" size="6"></label>
+      <label>Mono ΔE/E <select id="xnRes">
+        <option value="1.33e-4">Si(111) 1.3×10⁻⁴</option><option value="2.7e-5">Si(311) 2.7×10⁻⁵</option>
+        <option value="0">none</option><option value="0.01">Multilayer 1 %</option></select></label>
+      <label>White line (× edge step) <input id="xnWL" value="0" size="5" title="Model Lorentzian peak just above the edge; 0 = off. Typical: 0.2–1.5 for oxides, L3 of 5d metals up to ~3."></label>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="card"><div id="plotXn" class="plot"></div></div>
+    <div class="card"><h2>Edge &amp; sample summary</h2><div id="xnOut" class="out"></div></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>Scan planner</h2>
+      <div class="form">
+        <label>Pre-edge start (eV, rel.)<input id="spPre" value="-150"></label>
+        <label>Pre-edge step (eV)<input id="spPreS" value="5"></label>
+        <label>XANES start (eV, rel.)<input id="spX0" value="-30"></label>
+        <label>XANES end (eV, rel.)<input id="spX1" value="50"></label>
+        <label>XANES step (eV)<input id="spXS" value="0.5"></label>
+        <label>EXAFS k-max (Å⁻¹, 0 = none)<input id="spK" value="0"></label>
+        <label>k step (Å⁻¹)<input id="spKS" value="0.05"></label>
+        <label>Dwell per point (s)<input id="spDw" value="1"></label>
+        <label>Overhead per point (s)<input id="spOv" value="0.3"></label>
+      </div>
+      <div id="spOut" class="out"></div>
+      <p class="hint">k [Å⁻¹] = 0.5123·√(E − E₀ [eV]). Points are shown as ticks on the plot.
+        <button id="spCsv" class="secondary" style="margin-left:8px">Download energy list</button></p>
+    </div>
+    <div class="card">
+      <h2>Edges &amp; lines near an energy</h2>
+      <div class="controls">
+        <label>Energy (keV) <input id="nbE" value="7.112" size="8"></label>
+        <label>± window (eV) <input id="nbW" value="300" size="6"></label>
+        <label class="check"><input type="checkbox" id="nbLines" checked> emission lines</label>
+      </div>
+      <p class="hint">Check overlaps (e.g. other edges inside your EXAFS range, emission lines hitting a fluorescence detector window). Click an edge row to load it above.</p>
+      <div class="table-wrap" style="max-height:300px;overflow-y:auto"><table id="nbTable" class="data sortable"></table></div>
+    </div>
+  </div>
+  <div class="card"><div id="plotNb" class="plot"></div></div>
+</section>
+
+<!-- ───────────── Energy & Bragg ───────────── -->
+<section id="tab-energy" class="tab">
+  <div class="grid2">
+    <div class="card">
+      <h2>Energy ↔ wavelength</h2>
+      <div class="form">
+        <label>Energy (keV)<input id="cvE" value="20"></label>
+        <label>Wavelength (Å)<input id="cvL"></label>
+        <label>Wavelength (nm)<input id="cvLnm"></label>
+        <label>Wavenumber k = 2π/λ (Å⁻¹)<input id="cvK"></label>
+      </div>
+      <p class="hint">Edit any field; the others update. λ[Å] = 12.39842 / E[keV].</p>
+    </div>
+    <div class="card">
+      <h2>Bragg angle (monochromator)</h2>
+      <div class="form">
+        <label>Crystal / multilayer
+          <select id="brXtal">
+            <option value="3.13560">Si(111) — 3.1356 Å</option>
+            <option value="1.92016">Si(220) — 1.9202 Å</option>
+            <option value="1.63748">Si(311) — 1.6375 Å</option>
+            <option value="1.04520">Si(333) — 1.0452 Å</option>
+            <option value="3.26633">Ge(111) — 3.2663 Å</option>
+            <option value="2.05929">C(111) diamond — 2.0593 Å</option>
+            <option value="custom">Custom / multilayer d…</option>
+          </select>
+        </label>
+        <label>d-spacing (Å)<input id="brD" value="3.13560"></label>
+        <label>Energy (keV)<input id="brE" value="20"></label>
+        <label>θ Bragg (deg)<input id="brTh"></label>
+      </div>
+      <div id="brOut" class="out"></div>
+      <p class="hint">λ = 2 d sin θ. Edit energy or angle. Multilayers: enter period d (e.g. 25 Å for a 2.5 nm W/B₄C; refraction correction ignored).</p>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── Phase contrast ───────────── -->
+<section id="tab-phase" class="tab">
+  <div class="grid2">
+    <div class="card">
+      <h2>Propagation-based phase contrast</h2>
+      <div class="form">
+        <label>Energy (keV)<input id="phE" value="20"></label>
+        <label>Effective pixel size (µm)<input id="phP" value="0.65"></label>
+        <label>Sample–detector distance (mm)<input id="phZ" value="50"></label>
+        <label>Source–sample distance (m) <input id="phR1" value="" placeholder="blank = parallel beam"></label>
+      </div>
+      <div id="phOut" class="out"></div>
+    </div>
+    <div class="card">
+      <h2>Paganin δ/β</h2>
+      <div class="form">
+        <label>Feature material<input id="pgF" value="C5H8O2"></label>
+        <label>Density (g/cm³)<input id="pgFr" value="1.18"></label>
+        <label>Matrix material (optional)<input id="pgM" value="" placeholder="e.g. H2O; blank = vacuum/air"></label>
+        <label>Matrix density<input id="pgMr" value=""></label>
+      </div>
+      <div id="pgOut" class="out"></div>
+      <p class="hint">Single material: δ/β. Two-material (feature in matrix): Δδ/Δβ. Uses the energy on the left.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── Zone plate ───────────── -->
+<section id="tab-zp" class="tab">
+  <div class="grid2">
+    <div class="card">
+      <h2>Fresnel zone plate</h2>
+      <div class="form">
+        <label>Energy (keV)<input id="zpE" value="9"></label>
+        <label>Diameter D (µm)<input id="zpD" value="200"></label>
+        <label>Outer zone width Δr (nm)<input id="zpDr" value="30"></label>
+        <label>Diffraction order m<input id="zpM" value="1"></label>
+      </div>
+      <div id="zpOut" class="out"></div>
+    </div>
+    <div class="card">
+      <h2>TXM imaging geometry</h2>
+      <div class="form">
+        <label>Mode
+          <select id="zpMode">
+            <option value="mag">Given magnification M</option>
+            <option value="len">Given sample → detector length L (mm)</option>
+          </select>
+        </label>
+        <label id="zpVlab">Magnification M<input id="zpV" value="50"></label>
+        <label>Detector pixel (µm)<input id="zpPix" value="6.5"></label>
+        <label>Detector width (px)<input id="zpNpx" value="2048"></label>
+      </div>
+      <div id="zpGeo" class="out"></div>
+      <p class="hint">Thin lens: 1/p + 1/q = 1/f, M = q/p. p = sample→ZP, q = ZP→detector.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────── Tomography ───────────── -->
+<section id="tab-tomo" class="tab">
+  <div class="grid2">
+    <div class="card">
+      <h2>Detector &amp; sampling</h2>
+      <div class="form">
+        <label>Camera pixel (µm)<input id="tmPix" value="3.45"></label>
+        <label>Objective magnification<input id="tmMag" value="5"></label>
+        <label>Image width (px)<input id="tmW" value="2448"></label>
+        <label>Image height (px)<input id="tmH" value="2048"></label>
+        <label>Bytes per pixel<select id="tmB"><option>1</option><option selected>2</option><option>4</option></select></label>
+      </div>
+      <div id="tmOut1" class="out"></div>
+    </div>
+    <div class="card">
+      <h2>Scan</h2>
+      <div class="form">
+        <label>Rotation range (deg)<select id="tmRange"><option>180</option><option>360</option></select></label>
+        <label>Projections<input id="tmN" placeholder="blank = Nyquist (π/2·W)"></label>
+        <label>Exposure (ms)<input id="tmExp" value="10"></label>
+        <label>Overhead per frame (ms)<input id="tmOv" value="1"></label>
+        <label>Flats + darks<input id="tmFD" value="40"></label>
+      </div>
+      <div id="tmOut2" class="out"></div>
+      <p class="hint">Off-axis 360° scans double the reconstructed field of view; Nyquist count uses the doubled width.</p>
+    </div>
+  </div>
+</section>
+<!-- ───────────── Flux & dose ───────────── -->
+<section id="tab-flux" class="tab">
+  <div class="grid2">
+    <div class="card">
+      <h2>Ion chamber → flux</h2>
+      <div class="form">
+        <label>Energy (keV)<input id="icE" value="10"></label>
+        <label>Gas<select id="icGas">
+          <option value="N1.5617O0.4199Ar0.0093C0.0003|0.001205|33.97">Air (W = 33.97 eV)</option>
+          <option value="N2|0.001165|34.8">N₂ (W = 34.8 eV)</option>
+          <option value="He|0.0001664|41.3">He (W = 41.3 eV)</option>
+          <option value="Ar|0.001662|26.4">Ar (W = 26.4 eV)</option>
+          <option value="Kr|0.003483|24.4">Kr (W = 24.4 eV)</option>
+        </select></label>
+        <label>Active length (cm)<input id="icL" value="10"></label>
+        <label>Current (nA)<input id="icI" value="10"></label>
+        <label>Or amplifier: volts (V)<input id="icV" placeholder="optional"></label>
+        <label>Gain (A/V)<input id="icG" placeholder="e.g. 1e-8"></label>
+      </div>
+      <div id="icOut" class="out"></div>
+      <p class="hint">Flux = I · W / (e · E · (1 − T<sub>gas</sub>)). a = photoabsorbed fraction of the gas (1 atm, 20 °C). Real chambers with recombination/window losses read a few % lower.</p>
+    </div>
+    <div class="card">
+      <h2>Absorbed dose</h2>
+      <div class="form">
+        <label>Energy (keV)<input id="dsE" value="20"></label>
+        <label>Flux (ph/s)<input id="dsF" value="1e12"></label>
+        <label>Beam size H × V (µm)<input id="dsB" value="2000 x 2000"></label>
+        <label>Sample formula<input id="dsM" value="H50C30N9O10S1" spellcheck="false"></label>
+        <label>Density (g/cm³)<input id="dsR" value="1.35"></label>
+        <label>Thickness (µm)<input id="dsT" value="1000"></label>
+        <label>Exposure per scan (s)<input id="dsX" value="10"></label>
+      </div>
+      <div id="dsOut" class="out"></div>
+      <p class="hint">Dose = absorbed energy / irradiated mass, using photoabsorption (≈ energy deposited locally; Compton energy deposit ignored). Surface dose rate = Φ·E·µ<sub>pe</sub>/ρ / area.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  Cross sections and anomalous scattering factors tabulated from <a href="https://github.com/tschoonj/xraylib">xraylib</a> 4.3 (Z = 1–98, 1–200 keV, log–log interpolation, edges preserved; agrees with xraylib to ≲0.1%).
+  Everything runs in your browser.
+</footer>
+
+<script src="js/app.js"></script>
+</body>
+</html>
