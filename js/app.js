@@ -480,6 +480,9 @@
 
   // ════════════════════════════ Zone plate ════════════════════════════
   function zp() {
+    const pre = $("zpPre").value !== "" ? TXM.zps[+$("zpPre").value] : null;
+    if (pre) { $("zpDr").value = pre[1]; $("zpD").value = pre[2]; $("zpM").value = 1; }
+    ["zpD", "zpDr", "zpM"].forEach((id) => { $(id).readOnly = !!pre; $(id).title = pre ? "Fixed: specs of the installed 32-ID zone plate" : ""; });
     const E = num("zpE"), D = num("zpD") * 1e-6, dr = num("zpDr") * 1e-9, m = Math.max(1, Math.round(num("zpM")) || 1);
     if (!(E > 0 && D > 0 && dr > 0)) return;
     const lam = X.lambdaA(E) * 1e-10;
@@ -498,18 +501,28 @@
       ["Required E/ΔE ≥ N", `${fmt(N * m, 4)} (ΔE ≤ ${fmt(E * 1000 / (N * m), 3)} eV)`],
     ]);
     // geometry
-    const mode = $("zpMode").value;
+    const mode = $("zpMode").value, txm = mode === "txm";
+    $("zpVlab").classList.toggle("hide", txm);
+    document.querySelectorAll("#tab-zp .txmOnly").forEach((el) => el.classList.toggle("hide", !txm));
     $("zpVlab").firstChild.textContent = mode === "mag" ? "Magnification M" : "Sample → detector L (mm)";
+    if (txm) { const bin = +$("zpBin").value; $("zpPix").value = +(TXM.pix * bin / +$("zpObj").value).toFixed(4); $("zpNpx").value = Math.floor(TXM.nh / bin); }
+    ["zpPix", "zpNpx"].forEach((id) => { $(id).readOnly = txm; });
     const v = num("zpV"), pix = num("zpPix") * 1e-6, npx = num("zpNpx");
-    let M;
-    if (mode === "mag") M = v;
+    let M, txmNote = null;
+    if (txm) {
+      const g = txmGeom(E * 1000, D * 1e6, dr * 1e9 / m, TXM.camDist, TXM.monoOff);
+      if (!g) { outGrid($("zpGeo"), [["", '<span style="color:var(--err)">No focus solution</span>']]); return; }
+      M = g.M;
+      txmNote = E < TXM.eMin / 1000 || E > TXM.eMax / 1000 ? '<span style="color:var(--warn)">Outside 6.5–12 keV (bl_gui energy range)</span>' : "within 6.5–12 keV ✓";
+    } else if (mode === "mag") M = v;
     else {
       const r = v * 1e-3 / f;
       if (!(r >= 4)) { outGrid($("zpGeo"), [["", `<span style="color:var(--err)">L must be ≥ 4f = ${fmt(4 * f * 1e3)} mm</span>`]]); return; }
       M = ((r - 2) + Math.sqrt((r - 2) ** 2 - 4)) / 2;
     }
     if (!(M > 0)) return;
-    const p = f * (1 + 1 / M), q = f * (1 + M);
+    const fg = txm ? txmGeom(E * 1000, D * 1e6, dr * 1e9 / m, TXM.camDist, TXM.monoOff).f * 1e-3 : f; // offset-corrected f in 32-ID mode
+    const p = fg * (1 + 1 / M), q = fg * (1 + M);
     const effPix = pix / M;
     outGrid($("zpGeo"), [
       ["Magnification M", fmt(M, 5)],
@@ -519,10 +532,11 @@
       ["Effective pixel", fmt(effPix * 1e9) + " nm"],
       ["Field of view", npx > 0 ? fmt(effPix * npx * 1e6) + " µm" : "—"],
       ["Pixel vs. resolution", effPix <= res / 2 ? "Nyquist-sampled ✓" : `undersampled (need M ≥ ${fmt(2 * pix / res)})`],
-    ]);
+    ].concat(txm ? [["Energy", txmNote], ["Fixed geometry", `L = ${TXM.camDist} mm + f, mono offset ${TXM.monoOff} eV`]] : []));
   }
   ["zpE", "zpD", "zpDr", "zpM", "zpV", "zpPix", "zpNpx"].forEach((id) => $(id).addEventListener("input", zp));
-  $("zpMode").addEventListener("change", () => { $("zpV").value = $("zpMode").value === "mag" ? "67" : "3550"; zp(); });
+  $("zpMode").addEventListener("change", () => { if ($("zpMode").value !== "txm") $("zpV").value = $("zpMode").value === "mag" ? "67" : "3550"; zp(); });
+  ["zpObj", "zpBin"].forEach((id) => $(id).addEventListener("change", zp));
 
   // ════════════════════════════ Tomography ════════════════════════════
   function tomo() {
@@ -687,6 +701,9 @@
       ["30nm ZP", 30, 300, 30, 35], ["16nm ZP", 16, 150, 16, 35], ["40nm ZP", 40, 180, 20, 30],
       ["50nm ZP", 50, 180, 25, 25], ["60nm ZP", 60, 180, 30, 20]],
     pix: 3.45, nh: 6464, nv: 4852,
+    camDist: 3500, monoOff: 30, // mm, eV — fixed (optics_config.json / energy_scan)
+    hw: { mono: 1.0, zp: 0.1, axis: 0.05, ro: 0.25 }, // s, hardware motion/readout estimated from XANES 2D logs
+    ovFrame: 0.01, ovEnergy: 30, // s, 3D XANES estimates
     eMin: 6500, eMax: 12000, // bl_gui Energy panel accepts 6.5–12 keV
     edges: [["Mn", "K"], ["Fe", "K"], ["Co", "K"], ["Ni", "K"], ["Cu", "K"], ["Zn", "K"], ["Ta", "L3"], ["W", "L3"], ["Ga", "K"],
       ["Re", "L3"], ["Os", "L3"], ["Ge", "K"], ["Ir", "L3"], ["Pt", "L3"], ["As", "K"], ["Au", "L3"], ["Se", "K"], ["Br", "K"], ["Kr", "K"], ["Rb", "K"], ["Sr", "K"]],
@@ -698,8 +715,7 @@
     return `<option value="${s}|${k}">${s} ${k} — ${fmt(e / 1000, 5)} keV${out ? " (XANES GUI only)" : ""}</option>`;
   }).join("");
   $("zpPre").innerHTML = '<option value="">custom</option>' + TXM.zps.map((z, i) => `<option value="${i}">${z[0]} — D ${z[2]} µm, Δr ${z[1]} nm</option>`).join("");
-  $("zpPre").addEventListener("change", () => { const z = TXM.zps[+$("zpPre").value]; if (!z || $("zpPre").value === "") return; $("zpDr").value = z[1]; $("zpD").value = z[2]; zp(); });
-  ["zpD", "zpDr"].forEach((id) => $(id).addEventListener("input", () => { $("zpPre").value = ""; }));
+  $("zpPre").addEventListener("change", zp);
   $("zpPre").value = "0";
   $("xnPreset").addEventListener("change", () => {
     const v = $("xnPreset").value; if (!v) return;
@@ -778,21 +794,22 @@
       rows.push(["Estimated time", fmtTime(T)]);
     } else if (inst === "2d") {
       const exp = num("s2Exp") || 0, every = Math.max(1, Math.round(num("s2Ref") || 1));
-      const acq = exp + (num("s2Ro") || 0), mv = num("s2Mv") || 0;
+      const pe = Math.max(0, num("s2PE") || 0), ms = Math.max(0, num("s2MS") || 0), H = TXM.hw;
+      const acq = exp + H.ro, mv = 2 * (H.axis + ms), tE = H.mono + pe, tZP = H.zp + ms;
       let nRef = 0;
       for (let i = 0; i < N; i++) if (i % every === 0 || i === N - 1) nRef++;
-      const perE = (num("s2E") || 0) + (num("s2ZP") || 0) + mv + acq;
+      const perE = tE + tZP + mv + acq;
       T = N * perE + nRef * (mv + acq);
-      rows.push(["Reference images", `${nRef} of ${N}`], ["Time per energy", `≈ ${fmt(perE + (nRef / Math.max(N, 1)) * (mv + acq), 3)} s`], ["Time per scan", fmtTime(T)]);
+      rows.push(["Per-energy breakdown", `E ${fmt(tE, 3)} · ZP ${fmt(tZP, 3)} · move ${fmt(mv, 3)}/${fmt(mv, 3)} · acq ${fmt(acq, 3)}/${fmt(acq, 3)} s`], ["Reference images", `${nRef} of ${N}`], ["Time per energy", `≈ ${fmt(perE + (nRef / Math.max(N, 1)) * (mv + acq), 3)} s`], ["Time per scan", fmtTime(T)]);
       if (R > 1) rows.push(["Total, " + R + " repeats", `${fmtTime(R * T + (R - 1) * I)} (interval = pause after each scan)`]);
       const st = num("spUS");
       rows.push("-", ["Type in XANES 2D → Energy range (eV)", `Start <b>${fmt(P[0], 7)}</b> · End <b>${fmt(P[N - 1], 7)}</b> · Step <b>${fmt(st, 4)}</b>`]);
       rows.push(["Output", "one HDF5 master file per scan (xanes2d_scan_NNN.h5)"]);
     } else {
-      const nP = Math.max(1, Math.round(num("s3N") || 0)), exp = num("s3Exp") || 0, ov = num("s3Ov") || 0, fd = num("s3FD") || 0, eo = num("s3EO") || 0;
+      const nP = Math.max(1, Math.round(num("s3N") || 0)), exp = num("s3Exp") || 0, ov = TXM.ovFrame, fd = num("s3FD") || 0, eo = TXM.ovEnergy;
       const tomo = (nP + fd) * (exp + ov) + eo;
       T = N * tomo;
-      rows.push(["Time per tomography", fmtTime(tomo)], ["Time per XANES 3D series", fmtTime(T)]);
+      rows.push(["Instrument overheads (fixed est.)", `${fmt(ov * 1000)} ms/frame, ${eo} s/energy (energy change, optics moves, flats)`], ["Time per tomography", fmtTime(tomo)], ["Time per XANES 3D series", fmtTime(T)]);
       if (R > 1) rows.push(["Total, " + R + " repeats", `${fmtTime((R - 1) * Math.max(I, T) + T)} (interval = start-to-start)`]);
       if (R > 1 && I > 0 && I < T) warn.push(`<span class="warn">Interval (${fmtTime(I)}) is shorter than one series (${fmtTime(T)}): repeats will run back to back.</span>`);
       const frames = N * (nP + fd);
@@ -824,7 +841,7 @@
   function txmOptics(E0) {
     const z = TXM.zps[+$("txZP").value] || TXM.zps[0];
     const [, drn, D, feat, eff] = z;
-    const cam = num("txCam") || 3500, off = num("txOff") || 0, obj = +$("txObj").value, bin = +$("txBin").value;
+    const cam = TXM.camDist, off = TXM.monoOff, obj = +$("txObj").value, bin = +$("txBin").value;
     const g0 = txmGeom(E0, D, drn, cam, off);
     if (!g0) { outGrid($("txOut"), [["", '<span style="color:var(--err)">No focus solution (L &lt; 4f)</span>']]); return; }
     const pxEff = (M) => TXM.pix * bin / (M * obj) * 1000; // nm
@@ -838,6 +855,8 @@
     const maxStep = steps.length ? Math.max(...steps) : 0;
     const nh = Math.floor(TXM.nh / bin), nv = Math.floor(TXM.nv / bin);
     const rows = [
+      ["Fixed: ZP → camera · mono offset", `${cam} mm · ${off} eV`],
+      ["Zone plate (fixed specs)", `D ${D} µm · Δr ${drn} nm`],
       ["At E₀ = " + fmt(E0, 6) + " eV", `λ = ${fmt(g0.lamNm * 10, 5)} Å (E − ${fmt(off)} eV offset)`],
       ["Focal length f", fmt(g0.f, 5) + " mm"],
       ["ZP position s (sample → ZP)", fmt(g0.s, 6) + " mm"],
@@ -883,7 +902,7 @@
   $("spCsvKeV").addEventListener("click", () => { if (xnPlan.length) download(`energies_${$("xnEl").value}_${$("xnEdge").value}_keV.txt`, xnPlan.map((e) => (e / 1000).toFixed(5)).join("\n") + "\n", "text/plain"); });
   $("xnF").addEventListener("change", () => { $("xnR").value = ""; $("xnPreset").value = ""; xanes(); });
   ["xnR", "xnT", "xnLo", "xnHi", "xnWL", "spU0", "spU1", "spUS", "spPre", "spPreS", "spX0", "spX1", "spXS", "spK", "spKS", "spDw", "spOv",
-    "s2Exp", "s2Ref", "s2E", "s2ZP", "s2Mv", "s2Ro", "s3N", "s3Exp", "s3Ov", "s3FD", "s3EO", "spR", "spI", "txCam", "txOff"].forEach((id) => $(id).addEventListener("input", xanes));
+    "s2Exp", "s2Ref", "s2PE", "s2MS", "s3N", "s3Exp", "s3FD", "spR", "spI"].forEach((id) => $(id).addEventListener("input", xanes));
   ["spInst", "spGrid", "txZP", "txObj", "txBin"].forEach((id) => $(id).addEventListener("change", xanes));
   ["xnEl", "xnEdge", "xnRes"].forEach((id) => $(id).addEventListener("change", () => { xanes(); if (id !== "xnRes") { $("nbE").value = +(X.BY_SYM[$("xnEl").value].edges[$("xnEdge").value] / 1000).toFixed(5); nearby(); } }));
 

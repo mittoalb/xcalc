@@ -125,3 +125,5 @@ table.layers td.swatch span { display: inline-block; width: 10px; height: 10px; 
 .hide { display: none !important; }
 .form.sub { margin-top: 10px; }
 button:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
+input[readonly] { opacity: 0.65; border-style: dashed; cursor: not-allowed; }
+input[readonly]:focus { outline: none; }

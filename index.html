@@ -148,17 +148,13 @@
       <div class="form sub" id="sp2dBox">
         <label>Exposure (s)<input id="s2Exp" value="1.0"></label>
         <label>Reference every … energies<input id="s2Ref" value="1"></label>
-        <label>Energy change + post-E settle (s)<input id="s2E" value="3.0" title="Mono + undulator move, then Post-E settle (default 2 s). ~3 s in typical logs."></label>
-        <label>ZP move + settle (s)<input id="s2ZP" value="0.6"></label>
-        <label>Move DATA ↔ REF (s)<input id="s2Mv" value="1.1" title="topx + topz moves with 0.5 s motor settle"></label>
-        <label>Camera readout + save (s)<input id="s2Ro" value="0.25"></label>
+        <label>Post-E settle (s)<input id="s2PE" value="2.0" title="XANES 2D field, default 2.0 s"></label>
+        <label>Motor settle (s)<input id="s2MS" value="0.5" title="XANES 2D field, default 0.5 s"></label>
       </div>
       <div class="form sub hide" id="sp3dBox">
         <label>Projections per tomo<input id="s3N" value="721"></label>
         <label>Exposure (s)<input id="s3Exp" value="0.5"></label>
-        <label>Overhead per frame (s)<input id="s3Ov" value="0.01"></label>
         <label>Flats + darks<input id="s3FD" value="30"></label>
-        <label>Overhead per energy (s)<input id="s3EO" value="30" title="Energy change, ZP/optics calibration moves, flat-field moves, file setup"></label>
       </div>
       <div class="form sub" id="spRepBox">
         <label>Number of repeats<input id="spR" value="1"></label>
@@ -187,14 +183,12 @@
     <div class="card">
       <h2>32-ID TXM optics across the scan</h2>
       <div class="form">
-        <label>Zone plate<select id="txZP"></select></label>
-        <label>Objective<select id="txObj"><option value="2">2×</option><option value="5" selected>5×</option><option value="9">9×</option></select></label>
+        <label>Zone plate installed<select id="txZP"></select></label>
+        <label>Objective installed<select id="txObj"><option value="2">2×</option><option value="5" selected>5×</option><option value="9">9×</option></select></label>
         <label>Camera binning<select id="txBin"><option>1</option><option selected>2</option><option>4</option></select></label>
-        <label>ZP → camera distance (mm)<input id="txCam" value="3500"></label>
-        <label>Mono offset (eV)<input id="txOff" value="30" title="E_true = E_set − offset (pystream energy_scan default 30 eV). Set 0 if the mono is calibrated."></label>
       </div>
       <div id="txOut" class="out"></div>
-      <p class="hint">Thin-lens model used by pystream energy_scan / TXMOptics optics_calc: f = D·Δr/λ, L = camera distance + f, ZP position s = (L − √(L² − 4Lf))/2 (sample → ZP).
+      <p class="hint">Zone-plate specs, ZP → camera distance (3500 mm) and mono offset (30 eV) are fixed instrument values (TXMOptics optics_config.json, pystream energy_scan) and cannot be changed here — only select which zone plate / objective is installed and the camera binning.<br>Thin-lens model used by pystream energy_scan / TXMOptics optics_calc: f = D·Δr/λ, L = camera distance + f, ZP position s = (L − √(L² − 4Lf))/2 (sample → ZP).
         Camera ORX-10G-310S9M, 3.45 µm, 6464 × 4852, GGG:Ce. XANES 2D itself moves the ZP from the measured <b>bl_gui ZP Energy Calibration</b> table — keep the scan inside its range.</p>
     </div>
     <div class="card"><div id="plotTx" class="plot"></div></div>
@@ -285,16 +279,19 @@
       <div class="form">
         <label>Mode
           <select id="zpMode">
+            <option value="txm" selected>32-ID TXM (fixed geometry)</option>
             <option value="mag">Given magnification M</option>
             <option value="len">Given sample → detector length L (mm)</option>
           </select>
         </label>
-        <label id="zpVlab">Magnification M<input id="zpV" value="67"></label>
+        <label id="zpVlab" class="hide">Magnification M<input id="zpV" value="67"></label>
+        <label class="txmOnly">Objective installed<select id="zpObj"><option value="2">2×</option><option value="5" selected>5×</option><option value="9">9×</option></select></label>
+        <label class="txmOnly">Camera binning<select id="zpBin"><option>1</option><option selected>2</option><option>4</option></select></label>
         <label>Detector pixel at sample-image plane (µm)<input id="zpPix" value="0.69" title="32-ID: ORX 3.45 µm ÷ 5× objective = 0.69 µm (×binning)"></label>
         <label>Detector width (px)<input id="zpNpx" value="6464"></label>
       </div>
       <div id="zpGeo" class="out"></div>
-      <p class="hint">Thin lens: 1/p + 1/q = 1/f, M = q/p. p = sample→ZP, q = ZP→detector.</p>
+      <p class="hint">Thin lens: 1/p + 1/q = 1/f, M = q/p. p = sample→ZP, q = ZP→detector. In 32-ID mode the geometry is fixed: sample → detector L = 3500 mm + f, mono offset 30 eV, ORX 3.45 µm / 6464 px camera; zone-plate specs are locked to the selected installed zone plate (choose “custom” for a generic calculation).</p>
     </div>
   </div>
 </section>
